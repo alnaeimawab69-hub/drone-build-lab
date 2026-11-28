@@ -39,7 +39,7 @@ if(LANG==='ms') Object.entries({
   land:['Mendarat','Tujahan berkurang perlahan-lahan di bawah berat sehingga dron menyentuh tanah. Kemudian motor dinyahaktifkan (dimatikan).'],
   arm:['Diaktifkan','Motor berkuasa dan berputar perlahan. Tujahan jauh di bawah berat, jadi dron kekal di atas alas.'],
 }).forEach(([k,[t,d]])=>Object.assign(MANS[k],{t,d}));
-export const TOUR=[['takeoff',3.2],['pitchF',4.2],['rollR',4.2],['yawR',2.6],['climb',2.6],['descend',2.6],['land',3.6]];
+export const TOUR=[['takeoff',4.5],['pitchF',6.5],['rollR',6.5],['yawR',3.6],['climb',4],['descend',4],['land',6]];
 export function airborne(){ return FL.armed&&FL.altT>0; }
 export function doMan(name){
   const f=FL;
@@ -67,20 +67,24 @@ export function stepFlight(dt){
   if(f.tour){ f.tour.t+=dt; const st=TOUR[f.tour.i]; if(f.tour.t>st[1]){ f.tour.i++; f.tour.t=0; if(f.tour.i>=TOUR.length) f.tour=null; else doMan(TOUR[f.tour.i][0]); } }
   let dR=0,dP=0,dY=0; const air=f.armed&&(f.altT>0||f.pos.y>.02);
   if(f.man){ f.manT+=dt;
-    if(f.man==='pitch'){ dP=f.manT<1.3?-.3*f.sign:0; if(f.manT>1.7) f.man=null; }
-    else if(f.man==='roll'){ dR=f.manT<1.3?-.3*f.sign:0; if(f.manT>1.7) f.man=null; }
-    else if(f.man==='yaw'){ dY=f.manT<.98?-1.6*f.sign:0; if(f.manT>1.2) f.man=null; }
+    /* slow enough to watch the force arrows change */
+    if(f.man==='pitch'){ dP=f.manT<2.2?-.3*f.sign:0; if(f.manT>3) f.man=null; }
+    else if(f.man==='roll'){ dR=f.manT<2.2?-.3*f.sign:0; if(f.manT>3) f.man=null; }
+    else if(f.man==='yaw'){ dY=f.manT<1.96?-.8*f.sign:0; if(f.manT>2.6) f.man=null; }
   }
+  /* after a move: brake to a stop where it is (a short, small tilt the other way), then hover.
+     Only a very weak pull back to the centre, so it does not swing back across the mat */
   if(air&&f.man!=='pitch'&&f.man!=='roll'){
-    const err=V(-f.pos.x,0,-f.pos.z).multiplyScalar(.5); err.clampLength(0,3.5);
-    const acc=err.sub(V(f.vel.x,0,f.vel.z)).multiplyScalar(1.6); acc.clampLength(0,3.2); acc.applyAxisAngle(V(0,1,0),-f.yaw);
+    const err=V(-f.pos.x,0,-f.pos.z).multiplyScalar(.06); err.clampLength(0,.6);
+    const acc=err.sub(V(f.vel.x,0,f.vel.z)).multiplyScalar(1.4); acc.clampLength(0,1.2); acc.applyAxisAngle(V(0,1,0),-f.yaw);
     dP=Math.asin(clamp(acc.z/G,-.45,.45)); dR=-Math.asin(clamp(acc.x/G,-.45,.45));
   }
-  const k=Math.min(1,dt*6); const eR=dR-f.roll, eP=dP-f.pitch;
-  f.roll+=eR*k; f.pitch+=eP*k; f.yawRate+=(dY-f.yawRate)*Math.min(1,dt*5); f.yaw+=f.yawRate*dt;
+  const k=Math.min(1,dt*3); const eR=dR-f.roll, eP=dP-f.pitch;
+  f.roll+=eR*k; f.pitch+=eP*k; f.yawRate+=(dY-f.yawRate)*Math.min(1,dt*2.5); f.yaw+=f.yawRate*dt;
   const eY=dY*.5+(dY-f.yawRate);
   let T=0;
-  if(f.armed){ if(air){ const aZ=(f.altT-f.pos.y)*2.0-f.vel.y*2.6; T=(G+clamp(aZ,-6,8))/(Math.cos(f.roll)*Math.cos(f.pitch)); T=clamp(T,0,2.2*G); } else T=G*.12; }
+  /* gentle height control (thrust stays within about 0.7 to 1.3 times the weight); landing aims just below the mat, so it touches down instead of creeping */
+  if(f.armed){ if(air){ const aZ=((f.landing?-.8:f.altT)-f.pos.y)*1.0-f.vel.y*1.8; T=(G+clamp(aZ,-3,3))/(Math.cos(f.roll)*Math.cos(f.pitch)); T=clamp(T,0,2.2*G); } else T=G*.12; }
   /* motor mixer: the roll, pitch and yaw terms cancel in the sum, so the four thrusts always add up to T */
   const base=T/4, r=eR*G*.9, p=eP*G*.9, y=eY*G*.12*YAW_MIX;
   f.thr=[base+r-p+y, base+r+p-y, base-r-p-y, base-r+p+y].map(v=>f.armed?Math.max(f.armed?G*.02:0,v):0);

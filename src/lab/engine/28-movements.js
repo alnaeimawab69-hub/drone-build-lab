@@ -53,8 +53,8 @@ if(LANG==='ms'){
     neg:{t:'Roll ke kiri',d:'Motor kanan (M1, M2) dipercepatkan dan motor kiri (M3, M4) diperlahankan sehingga dron condong ke kiri. Ia kemudian menggelongsor ke kiri.'}});
 }
 const STICK_OF={thr:['L','y'],yaw:['L','x'],pitch:['R','y'],roll:['R','x']};
-const HOVER=6, MAX_TILT=16*DEG, MAX_YAW=60*DEG;
-const PLAY_SEQ=[[1,1.7],[0,.9],[-1,1.7],[0,1]];
+const HOVER=6, MAX_TILT=16*DEG, MAX_YAW=40*DEG, MAX_CLIMB=3;   // gentle enough to watch the motor speeds and force arrows
+const PLAY_SEQ=[[1,2.8],[0,1.8],[-1,2.8],[0,1.8]];   // slow enough to watch the force arrows
 
 export const MV={in:{thr:0,yaw:0,pitch:0,roll:0},drag:null,dragV:{L:{x:0,y:0},R:{x:0,y:0}},keys:{},anim:null,queue:[],quiz:null,
   pos:V(),vel:V(),last:V(),alt:0,vy:0,vyNow:0,ay:0,roll:0,pitch:0,yaw:0,yawRate:0,lv:[1,1,1,1],active:null,hudT:0,vis:null,pad:null,padPrev:null};
@@ -243,24 +243,24 @@ export function stepMoves(dt){
   MV.padPrev=MV.pad?{...MV.pad.val}:null;
   /* animation timeline */
   if(MV.anim){ const an=MV.anim; an.t+=dt; if(an.t>PLAY_SEQ[an.i][1]){ an.t=0; an.i++; if(an.i>=PLAY_SEQ.length){ MV.anim=MV.queue.length?{a:MV.queue.shift(),i:0,t:0}:null; S.dirty=true; } } }
-  for(const a of AXES){ const t=inputTarget(a); MV.in[a]+=(t-MV.in[a])*Math.min(1,dt*(MV.drag?14:5)); if(Math.abs(MV.in[a])<.002) MV.in[a]=0; }
+  for(const a of AXES){ const t=inputTarget(a); MV.in[a]+=(t-MV.in[a])*Math.min(1,dt*(MV.drag?14:MV.anim?2.2:5)); if(Math.abs(MV.in[a])<.002) MV.in[a]=0; }
   stepQuiz();
   const I=MV.in;
   /* attitude: angle mode, so the stick sets the tilt; the yaw stick sets the turn rate */
-  const eR=-I.roll*MAX_TILT-MV.roll, eP=-I.pitch*MAX_TILT-MV.pitch, eY=-I.yaw*MAX_YAW-MV.yawRate, k=Math.min(1,dt*5);
+  const eR=-I.roll*MAX_TILT-MV.roll, eP=-I.pitch*MAX_TILT-MV.pitch, eY=-I.yaw*MAX_YAW-MV.yawRate, k=Math.min(1,dt*(MV.anim?2.5:5));
   MV.roll+=eR*k; MV.pitch+=eP*k;
-  MV.yawRate+=eY*Math.min(1,dt*6); MV.yaw+=MV.yawRate*dt;
+  MV.yawRate+=eY*Math.min(1,dt*3); MV.yaw+=MV.yawRate*dt;
   /* height: take off to a hover first, then the throttle stick sets the climb rate */
   const alt0=MV.alt;
   if(MV.alt<HOVER-.05&&!I.thr&&!MV.climbed){ MV.alt+=(HOVER-MV.alt)*Math.min(1,dt*1.6); MV.vy=0; }
-  else { MV.climbed=true; MV.vy+=(I.thr*5-MV.vy)*Math.min(1,dt*4); MV.alt+=MV.vy*dt; if(MV.alt<2.5||MV.alt>15){ MV.alt=clamp(MV.alt,2.5,15); MV.vy=0; } }
+  else { MV.climbed=true; MV.vy+=(I.thr*MAX_CLIMB-MV.vy)*Math.min(1,dt*1.8); MV.alt+=MV.vy*dt; if(MV.alt<2.5||MV.alt>15){ MV.alt=clamp(MV.alt,2.5,15); MV.vy=0; } }
   const dtt=Math.max(dt,1e-3), vyNow=(MV.alt-alt0)/dtt;
   MV.ay+=(clamp((vyNow-MV.vyNow)/dtt,-8,8)-MV.ay)*Math.min(1,dt*6); MV.vyNow=vyNow;
   droneRoot.rotation.set(MV.pitch,MV.yaw,MV.roll,'YXZ');
   /* total thrust: its vertical part must carry the weight, give the vertical acceleration and push through the air,
      so a tilted drone needs more total thrust to hold its height */
   const up=V(0,1,0).applyQuaternion(droneRoot.quaternion);
-  const T=clamp((G+MV.ay+vyNow*.8)/Math.max(.5,up.y),G*.25,G*2);
+  const T=clamp((G+MV.ay+vyNow*.3)/Math.max(.5,up.y),G*.25,G*2);
   /* across the ground: the horizontal part of the tilted thrust pushes, air drag slows */
   const acc=up.clone().multiplyScalar(T); acc.y=0; acc.addScaledVector(V(MV.vel.x,0,MV.vel.z),-.7);
   const dist=Math.hypot(MV.pos.x,MV.pos.z); if(dist>14) acc.addScaledVector(V(MV.pos.x,0,MV.pos.z).normalize(),-(dist-14)*3);
@@ -270,7 +270,7 @@ export function stepMoves(dt){
   const d=droneRoot.position.clone().sub(MV.last); camera.position.add(d); controls.target.add(d); MV.last.copy(droneRoot.position);
   /* motor mixer (props in: M1 RR CW · M2 FR CCW · M3 RL CCW · M4 FL CW). Roll and pitch need a speed difference only while
      the tilt is changing; yaw keeps a small one to push against air drag. The differences cancel, so the four always add up to T */
-  const b=T/G, R=clamp(-eR*1.4,-.45,.45), P=clamp(-eP*1.4,-.45,.45), Y=clamp(-eY*.12+I.yaw*.12,-.45,.45)*YAW_MIX;
+  const b=T/G, R=clamp(-eR*1.4,-.45,.45), P=clamp(-eP*1.4,-.45,.45), Y=clamp(-eY*.05+I.yaw*.12,-.45,.45)*YAW_MIX;
   MV.lv=[b-R+P-Y, b-R-P+Y, b+R+P+Y, b+R-P-Y].map(x=>Math.max(.15,x));
   for(let n=1;n<=4;n++) S.spin[n]=(EXP[n]==='CW'?-1:1)*(24+52*MV.lv[n-1]);
   showSpinRings(S.spinArrows);

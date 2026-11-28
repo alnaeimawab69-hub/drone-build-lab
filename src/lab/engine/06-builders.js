@@ -293,7 +293,10 @@ export function buildRX(){
 }
 /* compact GPS: a thin black case with a ceramic patch antenna on top (the arrow points to the front),
    a built-in compass, a status LED and a 4-wire plug at the front */
-export const GPS_LIFT=CINE?.5:.6;   // standoff height under the GPS
+/* the GPS rides on a printed TPU arm whose foot is screwed to the rear of the bottom plate; the arm holds it out behind the frame,
+   past the top plate, in open sky. at: where the GPS sits; foot: centre of the foot pad on the bottom plate (drone coordinates).
+   Model 1: right-rear, clear of the battery lead wires and the rear prop. Model 2: centred, between the receiver and the capacitor */
+export const GPS_MOUNT=CINE?{at:V(0,.95,8.0),foot:V(0,.43,6.4)}:{at:V(0,1.0,6.8),foot:V(1.6,.43,5.0)};
 export function buildGPS(){
   const g=new THREE.Group();
   const gs=mesh(roundBox(2.1,.36,2.1,.14,4),M.gpsShell); gs.position.y=.18; g.add(gs);
@@ -306,10 +309,17 @@ export function buildGPS(){
   addPad(g,{key:'g',label:'G',need:'GND',pos:V(-.15,.12,-1.2),out:F});
   addPad(g,{key:'tx',label:'TX',need:'R3',pos:V(.15,.12,-1.2),out:F});
   addPad(g,{key:'rx',label:'RX',need:'T3',pos:V(.45,.12,-1.2),out:F});
-  /* four nylon standoffs: model 1 lifts the GPS off the bottom plate so the battery wires pass under it; model 2 stands it on the top plate behind the antenna mount */
-  const sc=CINE?.85:.75, h=GPS_LIFT/sc;
-  for(const x of [-.6,.6]) for(const z of [-.6,.6]){ const st=cyl(.12,.12,h,M.nylon,10); st.position.set(x,-h/2,z); g.add(st); }
+  const sc=CINE?.85:.75;
   g.scale.setScalar(sc);
+  /* the TPU mount, in unscaled drone units (it undoes the GPS scale): a cradle under the case, an arm, and a foot screwed to the bottom plate */
+  const m=new THREE.Group(); m.scale.setScalar(1/sc); g.add(m);
+  const s=2.1*sc+.16, T=.18, foot=GPS_MOUNT.foot.clone().sub(GPS_MOUNT.at);
+  m.add(box(s,T,s,M.tpu,0,-T/2,0));
+  for(const x of [-1,1]) m.add(box(.1,.3,s,M.tpu,x*(s/2-.05),.06,0));   // side lips that hold the case
+  const a=V(0,-T*.7,-s/2+.25), d=foot.clone().sub(a), arm=box(.55,.16,d.length(),M.tpu,0,0,0);
+  arm.position.copy(a).lerp(foot,.5); arm.quaternion.setFromUnitVectors(V(0,0,1),d.normalize()); m.add(arm);
+  m.add(box(.8,.16,.8,M.tpu,foot.x,foot.y,foot.z));
+  const scr=cyl(.17,.17,.08,M.steel,16); scr.position.copy(foot).add(V(0,.12,0)); m.add(scr);   // the M3 screw head holding the foot down
   return g;
 }
 export function buildCap(){
@@ -332,7 +342,7 @@ export function buildLead(){
   g.add(box(.94,.12,.3,M.connector,0,.3,.25));
   g.add(box(1.15,.4,.75,CINE?M.guard:M.tpu,0,-.3,-.08));                // holder: screwed under the rear edge of the top plate, cradles the plug
   g.add(box(1.2,.05,.1,M.black,0,-.52,.12));               // zip tie round the holder and the plug
-  /* model 1: the wires drop behind the rear standoffs to the bottom plate, run forward along it under the raised GPS, then rise to the ESC pads */
+  /* model 1: the wires drop behind the rear standoffs to the bottom plate, run forward along it, then rise to the ESC pads */
   for(const [x,c,ex] of [[.22,0xd8453b,.2],[-.22,0x2b2f35,-.35]])
     g.add(tube(CINE?[V(x,-.28,.55),V(x,-.8*k,.62),V(x,-1.6*k,.55),V(x,-2.05*k,-.2),V(ex,-2.05*k,-1.4),V(ex,-2.05*k,-2.4)]
       :[V(x,-.28,.55),V(x,-.9,.62),V(x,-2.2,.5),V(x,-2.88,.15),V(ex,-2.92,-.9),V(ex,-2.85,-1.9),V(ex,-2.3,-2.35),V(ex,-2.05,-2.4)],.11,wireMat(c)));
